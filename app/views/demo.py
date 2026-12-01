@@ -27,6 +27,26 @@ if not models:
 by_name = {p.stem: p for p in models}
 
 
+@st.cache_resource(show_spinner=False)
+def engine_error():
+    """Check once per server process that the detection library loads.
+
+    On Linux, Ultralytics imports OpenCV, which needs system libraries (see packages.txt). If they are
+    missing, the page degrades gracefully instead of showing a traceback.
+    """
+    try:
+        import ultralytics  # noqa: F401
+        return None
+    except Exception as e:  # ImportError / OSError from a missing shared library
+        print(f"[try-it] detection library unavailable: {type(e).__name__}: {e}", flush=True)  # -> server logs
+        return f"{type(e).__name__}: {e}"
+
+
+UNAVAILABLE = ("Live detection is temporarily unavailable on this server, so the networks cannot run here right "
+               "now. The pre-computed production line video below still works, and all scores are on the "
+               "Results page.")
+
+
 def threshold_for(name: str) -> float:
     return round(best_conf(name), 2)
 
@@ -95,6 +115,15 @@ def photo_section():
 
     if not chosen:
         st.info("Select at least one network.")
+        return
+
+    if engine_error():
+        st.warning(UNAVAILABLE)
+        if gt is not None:
+            col, _ = st.columns([1, 2])
+            with col:
+                st.markdown("**Expert's boxes**")
+                st.image(draw_boxes(Image.open(io.BytesIO(img_bytes)), gt), width="stretch")
         return
 
     image = Image.open(io.BytesIO(img_bytes))
@@ -176,6 +205,9 @@ def video_section():
 
     if use_pre:
         result = {"key": key, "video": pre.read_bytes(), "stats": json.loads(pre_stats.read_text())}
+    elif result is None and engine_error():
+        st.warning(UNAVAILABLE)
+        return
     elif result is None:
         slot = st.empty()
         with slot.container():
