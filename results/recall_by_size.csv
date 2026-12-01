@@ -1,0 +1,13 @@
+model,threshold,conf,size,n_boxes,recall,n_pred,precision
+yolov8m_seed0,fixed,0.25,small,207,0.7391,273,0.5531
+yolov8m_seed0,fixed,0.25,medium,206,0.7233,205,0.6976
+yolov8m_seed0,fixed,0.25,large,207,0.744,207,0.7826
+yolov8m_seed0,best_f1,0.305,small,207,0.7198,252,0.5873
+yolov8m_seed0,best_f1,0.305,medium,206,0.7136,193,0.7202
+yolov8m_seed0,best_f1,0.305,large,207,0.7101,196,0.7959
+rtdetr-l_seed0,fixed,0.25,small,207,0.8213,639,0.2535
+rtdetr-l_seed0,fixed,0.25,medium,206,0.8447,565,0.2956
+rtdetr-l_seed0,fixed,0.25,large,207,0.9034,696,0.2902
+rtdetr-l_seed0,best_f1,0.598,small,207,0.6957,219,0.6256
+rtdetr-l_seed0,best_f1,0.598,medium,206,0.6505,169,0.7515
+rtdetr-l_seed0,best_f1,0.598,large,207,0.6425,180,0.8167

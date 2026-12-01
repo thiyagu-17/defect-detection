@@ -1,0 +1,14 @@
+ultralytics>=8.3.0
+kagglehub>=0.3.0
+numpy
+pandas
+matplotlib
+scikit-learn
+pillow
+pyyaml
+tqdm
+# website (run locally with: streamlit run app/streamlit_app.py)
+streamlit>=1.50
+plotly
+lap>=0.5.12
+imageio-ffmpeg

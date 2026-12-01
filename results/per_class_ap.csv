@@ -1,0 +1,13 @@
+model,class,AP50,AP50_95
+yolov8m_seed0,crazing,0.5223,0.2088
+yolov8m_seed0,inclusion,0.8164,0.4435
+yolov8m_seed0,patches,0.8655,0.5441
+yolov8m_seed0,pitted_surface,0.8437,0.5234
+yolov8m_seed0,rolled-in_scale,0.6223,0.27
+yolov8m_seed0,scratches,0.8948,0.5393
+rtdetr-l_seed0,crazing,0.4255,0.1554
+rtdetr-l_seed0,inclusion,0.7693,0.3732
+rtdetr-l_seed0,patches,0.8699,0.5582
+rtdetr-l_seed0,pitted_surface,0.769,0.4519
+rtdetr-l_seed0,rolled-in_scale,0.5814,0.2499
+rtdetr-l_seed0,scratches,0.8833,0.5265

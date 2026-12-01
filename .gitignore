@@ -1,0 +1,16 @@
+# Large / regenerable artifacts
+data/
+runs/
+*.pt
+*.onnx
+results/_val/
+datasets/
+
+# ...except the trained weights the public site needs (see src/export_for_app.py)
+!models/*.pt
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/

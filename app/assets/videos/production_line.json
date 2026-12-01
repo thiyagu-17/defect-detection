@@ -1,0 +1,28 @@
+{
+  "photos": [
+    "patches_122",
+    "inclusion_241",
+    "patches_109",
+    "scratches_5",
+    "pitted_surface_127",
+    "rolled-in_scale_51",
+    "scratches_136",
+    "rolled-in_scale_201",
+    "pitted_surface_5",
+    "crazing_157",
+    "crazing_22",
+    "inclusion_76"
+  ],
+  "frames": 111,
+  "fps": 10,
+  "step_px": 20,
+  "true_defects": {
+    "crazing": 4,
+    "inclusion": 5,
+    "patches": 7,
+    "pitted_surface": 3,
+    "rolled-in_scale": 5,
+    "scratches": 2
+  },
+  "true_total": 26
+}

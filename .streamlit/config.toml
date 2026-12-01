@@ -1,0 +1,9 @@
+[theme]
+primaryColor = "#2563eb"
+font = "sans serif"
+
+[server]
+maxUploadSize = 50  # MB, enough for short demo videos
+
+[browser]
+gatherUsageStats = false

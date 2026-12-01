@@ -1,0 +1,48 @@
+{
+  "images_found": 1800,
+  "duplicate_image_stems": 0,
+  "xml_found": 1800,
+  "boxes_kept": 4189,
+  "images_with_multiple_classes": 123,
+  "images_without_xml": 0,
+  "classes": [
+    "crazing",
+    "inclusion",
+    "patches",
+    "pitted_surface",
+    "rolled-in_scale",
+    "scratches"
+  ],
+  "seed": 42,
+  "split_sizes": {
+    "train": 1260,
+    "val": 270,
+    "test": 270
+  },
+  "box_counts": {
+    "train": {
+      "crazing": 489,
+      "inclusion": 710,
+      "patches": 615,
+      "pitted_surface": 306,
+      "rolled-in_scale": 445,
+      "scratches": 389
+    },
+    "val": {
+      "crazing": 97,
+      "inclusion": 144,
+      "patches": 141,
+      "pitted_surface": 63,
+      "rolled-in_scale": 90,
+      "scratches": 80
+    },
+    "test": {
+      "crazing": 103,
+      "inclusion": 157,
+      "patches": 125,
+      "pitted_surface": 63,
+      "rolled-in_scale": 93,
+      "scratches": 79
+    }
+  }
+}
