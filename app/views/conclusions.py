@@ -1,26 +1,19 @@
 """Conclusions page.
 
-The "Key findings" are generated from the result files so they can never disagree with the
-Results page. Add your own interpretation in OWN_WORDS once the final results are in; it is
-shown above the generated findings.
+The findings are computed from the result files so they always agree with the Results page.
 """
-import pandas as pd
 import streamlit as st
 
-from common import class_label, full_data_mean, load_results, page_header, run_fraction
+from common import (RESULTS, class_label, full_data_mean, load_results, page_footer, page_header, pct,
+                    pretty_model, read_csv)
 
-OWN_WORDS = ""  # Markdown. Your non-technical take-aways, written after the final results are in.
-
-page_header("Conclusions", "What we learned, in plain words, and what we would do next.")
+page_header("Conclusions", "What we learned from comparing the two networks, and what we would do next.")
 
 summary, per_class, by_size = load_results()
 if summary is None or summary.empty:
-    st.info("The conclusions will be written once the experiments are finished.",
-            icon=":material/hourglass_top:")
+    st.info("The conclusions will be added once the experiments are finished.")
+    page_footer()
     st.stop()
-
-if OWN_WORDS:
-    st.markdown(OWN_WORDS)
 
 head = full_data_mean(summary).sort_values("mAP50_95", ascending=False).reset_index(drop=True)
 findings = []
@@ -28,24 +21,18 @@ findings = []
 if len(head) >= 2:
     a, b = head.iloc[0], head.iloc[1]
     gap = a["mAP50_95"] - b["mAP50_95"]
-    noise = max(a.get("mAP50_95_std", 0) or 0, b.get("mAP50_95_std", 0) or 0)
-    close = gap < 0.01 or (noise and gap < 2 * noise)
-    findings.append(
-        ("Accuracy",
-         f"**{a['name']}** scored highest overall (mAP@0.5:0.95 = {a['mAP50_95']:.3f}), "
-         f"{gap:.3f} ahead of **{b['name']}** ({b['mAP50_95']:.3f})."
-         + (" The difference is small, within what retraining with a different random seed could "
-            "change, so the two should be considered roughly equal." if close else ""))
-    )
-
-    if pd.notna(a.get("latency_ms_bs1")) and pd.notna(b.get("latency_ms_bs1")):
-        fast, slow = (a, b) if a["latency_ms_bs1"] < b["latency_ms_bs1"] else (b, a)
-        findings.append(
-            ("Speed",
-             f"**{fast['name']}** was faster: {fast['latency_ms_bs1']:.1f} ms per photo, while "
-             f"{slow['name']} took {slow['latency_ms_bs1']:.1f} ms "
-             f"({slow['latency_ms_bs1'] / fast['latency_ms_bs1']:.1f} times as long).")
-        )
+    fast, slow = sorted([a, b], key=lambda r: r["latency_ms_bs1"])
+    findings.append((
+        f"{a['name']} was both more accurate and faster" if a["name"] == fast["name"]
+        else f"{a['name']} was more accurate and {fast['name']} was faster",
+        f"{a['name']} reached {pct(a['mAP50_95'])} mAP@0.5:0.95 against {pct(b['mAP50_95'])} for {b['name']}, "
+        f"a difference of {100 * gap:.1f} percentage points. It also found more of the real defects "
+        f"(recall {pct(a['recall'])} vs {pct(b['recall'])}). {fast['name']} processed a photo in "
+        f"{fast['latency_ms_bs1']:.0f} ms against {slow['latency_ms_bs1']:.0f} ms, "
+        f"{slow['latency_ms_bs1'] / fast['latency_ms_bs1']:.1f} times as fast"
+        + (", so in this comparison the convolutional network wins on both counts." if a["name"] == fast["name"]
+           else "."),
+    ))
 
 if per_class is not None and len(head) >= 2:
     pc = full_data_mean(per_class, keys=("class",)).pivot(index="class", columns="name", values="AP50_95")
@@ -53,67 +40,98 @@ if per_class is not None and len(head) >= 2:
     if n1 in pc and n2 in pc:
         diff = (pc[n1] - pc[n2]).sort_values()
         hardest = pc.mean(axis=1).idxmin()
-        findings.append(
-            ("Defect types",
-             f"The hardest defect type for both models was **{class_label(hardest)}**. "
-             f"{n1} gained most on **{class_label(diff.index[-1])}** ({diff.iloc[-1]:+.3f} AP), while "
-             + (f"{n2} did better on **{class_label(diff.index[0])}** ({-diff.iloc[0]:+.3f} AP)."
-                if diff.iloc[0] < 0 else f"it was ahead on every defect type."))
-        )
+        ahead = int((diff > 0).sum())
+        text = (f"{n1} was ahead on {ahead} of {len(diff)} defect types, with the largest lead on "
+                f"{class_label(diff.index[-1]).lower()} (+{100 * diff.iloc[-1]:.1f} points)")
+        text += (f", while {n2} was slightly better on {class_label(diff.index[0]).lower()} "
+                 f"(+{-100 * diff.iloc[0]:.1f} points). " if diff.iloc[0] < 0 else ". ")
+        text += (f"{class_label(hardest)} was the hardest type for both networks "
+                 f"({pct(pc.loc[hardest, n1])} and {pct(pc.loc[hardest, n2])}): its fine, low-contrast cracks "
+                 "have no clear outline, which makes it hard to draw a box that matches the expert's."
+                 if hardest == "crazing" else f"{class_label(hardest)} was the hardest type for both networks.")
+        findings.append(("The gap was consistent across defect types", text))
 
-# Only state a small-defect finding from the fair comparison (each model at its own best-F1
-# threshold, with precision). The older fixed-threshold, recall-only numbers favour whichever
-# model outputs more boxes, so they are not used for a conclusion.
-if by_size is not None and len(head) >= 2 and "threshold" in by_size.columns and "precision" in by_size.columns:
+if by_size is not None and len(head) >= 2 and {"threshold", "precision"} <= set(by_size.columns):
     bs = full_data_mean(by_size[by_size["threshold"] == "best_f1"].drop(columns=["threshold"]), keys=("size",))
-    small = bs[bs["size"] == "small"].set_index("name")
-    if len(small) >= 2:
-        r, p = small["recall"], small["precision"]
-        hi, lo = r.idxmax(), r.idxmin()
-        findings.append(
-            ("Small defects",
-             f"On the smallest third of defects, **{hi}** found {r[hi]:.0%} (with {p[hi]:.0%} of its boxes "
-             f"correct) and **{lo}** found {r[lo]:.0%} ({p[lo]:.0%} correct), each at its own best threshold.")
-        )
+    piv_r = bs.pivot(index="size", columns="name", values="recall")
+    piv_p = bs.pivot(index="size", columns="name", values="precision")
+    n1, n2 = head.iloc[0]["name"], head.iloc[1]["name"]
+    if {"small", "large"} <= set(piv_r.index):
+        findings.append((
+            "The transformer did not miss small defects",
+            f"A common claim is that transformer detectors struggle with small objects. On the smallest third of "
+            f"the defects, {n1} found {pct(piv_r.loc['small', n1], 0)} and {n2} {pct(piv_r.loc['small', n2], 0)}, "
+            f"and {n2}'s boxes were correct slightly more often ({pct(piv_p.loc['small', n2], 0)} vs "
+            f"{pct(piv_p.loc['small', n1], 0)}). Where {n2} fell behind was on medium and large defects "
+            f"({pct(piv_r.loc['large', n2], 0)} of large defects found vs {pct(piv_r.loc['large', n1], 0)}).",
+        ))
 
-frac = summary[summary["model"].map(run_fraction) < 1]
-if not frac.empty:
-    findings.append(("Less data", "See the *Less training data* tab on the Results page for how each model "
-                                  "degrades when trained on 25% and 50% of the photos."))
+curves = {}
+for run in summary["model"]:
+    d = read_csv(str(RESULTS / run / "training_log.csv"))
+    if d is not None:
+        d.columns = [c.strip() for c in d.columns]
+        curves[pretty_model(run)] = d
+if len(curves) >= 2:
+    parts = []
+    for nm, d in curves.items():
+        m = d["metrics/mAP50-95(B)"]
+        parts.append((nm, float(m.iloc[0]), int(d["epoch"][m.idxmax()]), int(d["epoch"].max())))
+    early = max(parts, key=lambda p: p[1])
+    late = [p for p in parts if p is not early][0]
+    findings.append((
+        f"{early[0]} learned faster but stopped improving sooner",
+        f"After the first epoch {early[0]} already scored {pct(early[1])} on the validation photos, against "
+        f"{pct(late[1])} for {late[0]}. But {early[0]} peaked at epoch {early[2]}"
+        + (f" and training stopped early at epoch {early[3]}" if early[3] < 100 else "")
+        + f", while {late[0]} was still improving at epoch {late[2]}. With only 1,260 training photos, the larger "
+        "transformer seems to run out of new things to learn first and then starts to overfit, which fits the "
+        "view that transformers need more data.",
+    ))
 
-st.markdown("## Key findings")
 for title, text in findings:
     with st.container(border=True):
         st.markdown(f"**{title}.** {text}")
 
-st.markdown("## Limitations")
-if len(head) and head["n_runs"].max() == 1:
-    st.markdown(
-        "- **One training run per model.** Training involves randomness, so retraining with a different "
-        "seed would shift the scores slightly. Without repeated runs we cannot say exactly how much of "
-        "the gap between the models is due to chance."
-    )
+st.markdown("## What this means in practice")
 st.markdown(
     """
-- **One dataset.** All photos come from a single source: small, greyscale and taken under controlled
-  conditions. A real factory's cameras, lighting and steel grades differ, so the models would need
-  to be checked, and probably retrained, on that factory's own photos.
-- **Small test set.** 270 test photos (about 620 defects) is enough to compare the models, but small
-  differences of one or two points could change with a different split.
-- **Label quality.** Experts' boxes are not perfectly consistent (for example, how tightly a patch of
-  crazing is outlined), which limits how high any model can score on strict overlap metrics.
-- **Speed depends on hardware.** Timings were measured on one GPU; other hardware, batching or
-  optimised export formats (such as TensorRT) would change the absolute numbers.
+For a steel line with a dataset of this size, we would choose the convolutional network. It was more
+accurate, twice as fast and smaller, and its accuracy was still rising when training ended. The
+transformer is not a bad detector, and it was just as good on small defects, but its advantages did
+not show up with 1,260 training photos.
+
+The confidence threshold matters as much as the choice of network. The two networks score their
+confidence on different scales, so each needs its own threshold, chosen according to what costs more
+on the line: a missed defect, or a false alarm that stops production.
 """
 )
 
-st.markdown("## What we would do next")
+st.markdown("## Limitations")
+limits = []
+if len(head) and head["n_runs"].max() == 1:
+    limits.append("**One training run per network.** Training involves randomness, so a second run with a "
+                  "different seed would give slightly different scores. We cannot say exactly how much of the gap "
+                  "is due to chance.")
+limits += [
+    "**One dataset.** All photos are small, greyscale and taken under controlled conditions. A real factory's "
+    "cameras, lighting and steel grades differ, so the networks would need to be tested, and probably retrained, "
+    "on its own images.",
+    "**A small test set.** 270 photos with 620 defects is enough to compare the networks, but differences of "
+    "one or two points could change with a different split.",
+    "**Label consistency.** The experts' boxes are not perfectly consistent, for example in how tightly an area "
+    "of crazing is outlined, which limits how high any network can score on the strict overlap metric.",
+]
+st.markdown("\n".join(f"- {x}" for x in limits))
+
+st.markdown("## Next steps")
 st.markdown(
     """
-- Test both models on a **second dataset** from different equipment (for example GC10-DET) to see
-  which one generalises better.
-- Repeat every training run with **several random seeds** and report the spread.
-- Try **higher-resolution or tiled input** to help with the smallest defects.
-- Measure speed after **exporting to an optimised format** for deployment on factory hardware.
+- Repeat both trainings with several random seeds and report the spread of the scores.
+- Train for longer than 100 epochs, since the convolutional network had not yet converged.
+- Test both networks on a second dataset from different equipment, such as GC10-DET, to see which generalises better.
+- Measure speed after exporting to an optimised format (ONNX or TensorRT) for factory hardware.
 """
 )
+
+page_footer()

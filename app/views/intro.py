@@ -1,61 +1,75 @@
 import streamlit as st
 from PIL import Image
 
-from common import CLASS_INFO, CLASSES, REPO_URL, SAMPLES, draw_boxes, page_header, read_gt
+from common import (CLASS_INFO, CLASSES, PROGRAM, SAMPLES, TEAM, draw_boxes, full_data_mean, load_results,
+                    page_footer, page_header, pct, read_gt)
 
 page_header(
-    "Finding defects in steel with AI",
-    "Can a computer spot scratches, cracks and stains on steel as reliably as a trained inspector? "
-    "And which kind of AI does it best?",
+    "Detecting surface defects in steel with neural networks",
+    "We trained two neural networks to find and classify defects in photos of hot-rolled steel, "
+    "and compared how accurately and how quickly they do it.",
 )
+st.markdown(f"<p class='byline'>{' and '.join(TEAM)} · {PROGRAM}</p>", unsafe_allow_html=True)
 
 left, right = st.columns([3, 2], gap="large")
 with left:
     st.markdown(
         """
-### Why this matters
-Steel sheet is made by squeezing hot metal between heavy rollers, at speeds of several metres
-per second. Along the way, small flaws can appear on the surface: cracks, scratches, trapped
-dirt, or flakes of oxide pressed into the metal. A flawed sheet that reaches a customer may be
-rejected, or worse, fail later inside a car, a fridge or a building.
+### The problem
 
-Factories have traditionally relied on **people watching the line** to catch these flaws.
-That is tiring, hard to do consistently over a long shift, and simply too slow for a modern
-mill. Many plants now point **cameras** at the steel and let **software** flag suspicious spots.
+Steel sheet is produced by passing hot metal through heavy rollers at several metres per second.
+Along the way, small flaws can form on the surface: fine cracks, scratches, trapped slag, or oxide
+pressed into the metal. If they go unnoticed, the steel may be rejected by the customer or fail
+later in use.
 
-### What this project does
-We teach a computer to look at a photo of a steel surface and **draw a box around every
-defect it finds**, labelling each box with the kind of defect. This task is called
-*object detection*.
+Inspecting the strip by eye at these speeds is slow and tiring, so many mills now photograph the
+surface continuously and let software flag defects. This project covers the core of such a system:
+given a photo of the surface, find every defect, draw a box around it and name its type.
+This task is called *object detection*.
 
-We build the detector in two different ways and compare them fairly:
+### Two neural networks
 
-- **YOLO**, a well-established and very fast approach that scans the image in small
-  neighbourhoods (a *convolutional neural network*, or CNN).
-- **RT-DETR**, a newer approach based on *transformers*, the same family of technology behind
-  modern chatbots, which can relate every part of the image to every other part.
+We compared two detectors that look at an image in different ways.
 
-Both are trained on exactly the same photos with the same settings, so any difference in the
-results comes from how they "look" at the image.
+**YOLOv8** is a convolutional neural network. It scans the image with many small learned filters,
+building up from edges and textures to whole defects. It is the established choice when speed matters.
+
+**RT-DETR** adds a transformer, the architecture behind today's large language models. Its attention
+mechanism lets every part of the image be compared with every other part, which gives it a more
+global view.
+
+Both networks were trained on the same photos with the same settings, so any difference in the
+results comes from the networks themselves.
 """
     )
 with right:
-    st.markdown("### The questions we ask")
-    for q in [
-        ("Accuracy", "Which approach finds more defects, and labels them correctly?"),
-        ("Small flaws", "Does one of them miss small defects more often?"),
-        ("Data hunger", "Which one copes better when we have fewer example photos?"),
-        ("Speed", "Is the more accurate one fast enough to keep up with a production line?"),
+    st.markdown("### Questions we set out to answer")
+    for title, text in [
+        ("Accuracy", "Which network finds more defects and labels them correctly?"),
+        ("Small defects", "Does the transformer miss small defects, as is often claimed?"),
+        ("Speed", "Is the more accurate network fast enough for a production line?"),
+        ("Learning", "How do they cope with only 1,260 training photos?"),
     ]:
         with st.container(border=True):
-            st.markdown(f"**{q[0]}**  \n{q[1]}")
+            st.markdown(f"**{title}**  \n{text}")
 
-st.divider()
-st.markdown("### Six kinds of defect")
-st.caption("Real examples from the dataset, 200 × 200 pixel greyscale photos of hot-rolled steel. "
-           "Boxes show where a human expert marked the defect.")
+    summary = load_results()[0]
+    if summary is not None and len(summary) >= 2:
+        h = full_data_mean(summary).sort_values("mAP50_95", ascending=False)
+        a, b = h.iloc[0], h.iloc[1]
+        faster = h.sort_values("latency_ms_bs1").iloc[0]
+        slower = h.sort_values("latency_ms_bs1").iloc[-1]
+        st.markdown(
+            f"**In short:** {a['name']} was more accurate ({pct(a['mAP50_95'])} vs {pct(b['mAP50_95'])} "
+            f"mAP) and {faster['name']} was {slower['latency_ms_bs1'] / faster['latency_ms_bs1']:.1f} times "
+            "as fast. The details are on the Results page."
+        )
 
-cols = st.columns(3)
+st.markdown("### The six defect types")
+st.markdown("<p class='small-note'>Examples from the dataset: 200 × 200 pixel greyscale photos. "
+            "The boxes were drawn by human experts.</p>", unsafe_allow_html=True)
+
+cols = st.columns(3, gap="medium")
 for i, cls in enumerate(CLASSES):
     name, desc = CLASS_INFO[cls]
     imgs = sorted(SAMPLES.glob(f"{cls}_*.jpg")) if SAMPLES.exists() else []
@@ -67,12 +81,19 @@ for i, cls in enumerate(CLASSES):
                 st.image(draw_boxes(Image.open(imgs[0]), gt, scale=2), width="stretch")
             st.markdown(f"**{name}**  \n{desc}")
 
-st.divider()
-st.markdown("### Explore the site")
-c1, c2, c3, c4 = st.columns(4)
-c1.page_link("views/data.py", label="The data", icon=":material/dataset:")
-c2.page_link("views/models.py", label="How the models work", icon=":material/account_tree:")
-c3.page_link("views/results.py", label="Results", icon=":material/leaderboard:")
-c4.page_link("views/demo.py", label="Try it yourself", icon=":material/photo_camera:")
-if REPO_URL:
-    st.caption(f"Source code, trained models and results: [GitHub repository]({REPO_URL})")
+st.markdown("### On this site")
+links = [
+    ("views/data.py", "Data & Prep", "The dataset and how we prepared it."),
+    ("views/models.py", "Analysis", "How the two networks work and how we trained them."),
+    ("views/results.py", "Results", "Accuracy, speed and the mistakes each network makes."),
+    ("views/demo.py", "Try It", "Run both networks on test photos, your own image or a video."),
+]
+for row in (links[:2], links[2:]):
+    cols = st.columns(2, gap="medium")
+    for col, (page, label, text) in zip(cols, row):
+        with col.container(border=True):
+            st.page_link(page, label=f"**{label}**")
+            st.markdown(f"<p class='small-note' style='margin:-0.5rem 0 0.3rem 0.6rem'>{text}</p>",
+                        unsafe_allow_html=True)
+
+page_footer()

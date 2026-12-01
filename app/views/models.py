@@ -1,128 +1,135 @@
 import pandas as pd
 import streamlit as st
 
-from common import FAMILY_COLORS, REPO_URL, page_header
+from common import FAMILY_COLORS, REPO_URL, page_footer, page_header
 
 page_header(
-    "How the two detectors work",
-    "Both models take a photo and return boxes, labels and confidence scores. "
-    "They differ in how they look at the photo to get there.",
+    "Analysis",
+    "How the two neural networks work, how we trained them, and how we kept the comparison fair.",
 )
 
-st.markdown("## What an object detector outputs")
+st.markdown("## What a detector outputs")
 st.markdown(
     """
-For every defect it finds, a detector returns three things:
-
-1. **A box**: four numbers giving the rectangle around the defect.
-2. **A label**: which of the six defect types it is.
-3. **A confidence score** between 0 and 1: how sure the model is.
-
-We count a prediction as **correct** when the label matches and the box overlaps the expert's box
-well enough. "Well enough" is measured by *IoU* (intersection over union): the overlapping area
-divided by the combined area. An IoU of 1 means a perfect match.
+For every defect it finds, a detector returns a **box** (four coordinates), a **label** (one of the six
+defect types) and a **confidence score** between 0 and 1. A prediction counts as correct when the label
+matches and the box overlaps the expert's box enough. Overlap is measured as *intersection over union*
+(IoU): the shared area divided by the combined area of the two boxes, where 1 means a perfect match.
 """
 )
 
-DIAGRAM_STYLE = 'rankdir=LR; bgcolor="transparent"; node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="{c}", fillcolor="white"]; edge [color="#64748b"];'
+STYLE = ('rankdir=LR; bgcolor="transparent"; nodesep=0.25; '
+         'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13, color="{c}", '
+         'fillcolor="white", penwidth=1.4]; edge [color="#94a3b8"];')
 
-yolo_dot = "digraph {" + DIAGRAM_STYLE.format(c=FAMILY_COLORS["YOLO"]) + """
-  img [label="Photo\\n640×640", shape=note];
-  bb  [label="Backbone\\n(CSPDarknet, C2f blocks)\\nlocal patterns: edges, textures"];
-  neck [label="Neck (PAN-FPN)\\nmixes fine and coarse\\nfeature maps"];
-  head [label="Detection head\\n3 scales, anchor-free\\none guess per grid cell"];
-  nms [label="Non-maximum\\nsuppression\\nremove duplicates", fillcolor="#eff6ff"];
-  out [label="Boxes + labels\\n+ confidence", shape=note];
+yolo_dot = "digraph {" + STYLE.format(c=FAMILY_COLORS["YOLO"]) + """
+  img  [label="Photo\\n640 × 640", shape=note];
+  bb   [label="Backbone\\nCSPDarknet with C2f blocks\\nedges, textures, shapes"];
+  neck [label="Neck (PAN-FPN)\\ncombines fine and\\ncoarse feature maps"];
+  head [label="Detection head\\n3 scales, anchor-free\\n8,400 candidate boxes"];
+  nms  [label="Non-maximum\\nsuppression\\nremoves duplicates", fillcolor="#eff6ff"];
+  out  [label="Boxes, labels,\\nconfidence", shape=note];
   img -> bb -> neck -> head -> nms -> out;
 }"""
 
-detr_dot = "digraph {" + DIAGRAM_STYLE.format(c=FAMILY_COLORS["RT-DETR"]) + """
-  img [label="Photo\\n640×640", shape=note];
-  bb  [label="CNN backbone\\n(HGNetv2)\\nlocal patterns"];
-  enc [label="Hybrid encoder\\nself-attention on coarsest map\\n+ cross-scale fusion"];
-  qs  [label="Query selection\\npick 300 most promising\\nlocations"];
-  dec [label="Transformer decoder\\n6 layers, each query\\nrefines its own box", fillcolor="#fff7ed"];
-  out [label="Boxes + labels\\n+ confidence\\n(no NMS needed)", shape=note];
+detr_dot = "digraph {" + STYLE.format(c=FAMILY_COLORS["RT-DETR"]) + """
+  img [label="Photo\\n640 × 640", shape=note];
+  bb  [label="Backbone\\nHGNetv2 (CNN)\\nedges, textures, shapes"];
+  enc [label="Hybrid encoder\\nself-attention on the coarsest\\nmap + cross-scale fusion"];
+  qs  [label="Query selection\\n300 most promising\\nlocations"];
+  dec [label="Transformer decoder\\n6 layers, each query\\nrefines one box", fillcolor="#fff7ed"];
+  out [label="Boxes, labels,\\nconfidence\\n(no NMS needed)", shape=note];
   img -> bb -> enc -> qs -> dec -> out;
 }"""
 
-st.markdown("## Model 1: YOLOv8 (convolutional network)")
-c1, c2 = st.columns([3, 2], gap="large")
-with c1:
-    st.graphviz_chart(yolo_dot, width="stretch")
-with c2:
-    st.markdown(
-        """
-**YOLO** ("You Only Look Once") slides small learned filters over the photo, layer after layer.
-Early layers react to edges and textures; deeper layers combine them into larger patterns.
-Every cell of a grid then proposes a box.
+st.markdown("## YOLOv8: a convolutional neural network")
+st.graphviz_chart(yolo_dot, width="stretch")
+st.markdown(
+    """
+YOLO ("You Only Look Once") passes the photo through layers of small learned filters. Early layers
+respond to edges and textures, deeper layers combine them into larger patterns. The neck merges
+detailed and coarse feature maps so that defects of different sizes can be found, and the head makes
+a prediction at every position of three grids (80 × 80, 40 × 40 and 20 × 20).
 
-Because many neighbouring cells may spot the same defect, a final clean-up step,
-**non-maximum suppression (NMS)**, keeps the most confident box and deletes overlapping duplicates.
-
-*Strengths:* very fast, mature, strong at local texture.
-*Possible weakness:* each prediction only "sees" a limited neighbourhood.
+Neighbouring positions often detect the same defect, so a final step called **non-maximum suppression**
+keeps the most confident box and removes the overlapping duplicates.
 """
-    )
+)
 
-st.markdown("## Model 2: RT-DETR (transformer)")
-c1, c2 = st.columns([3, 2], gap="large")
-with c1:
-    st.graphviz_chart(detr_dot, width="stretch")
-with c2:
-    st.markdown(
-        """
-**RT-DETR** ("Real-Time DEtection TRansformer") also starts with a convolutional backbone, but then
-uses **attention**: every location in the image can directly compare itself with every other
-location. This gives it a global view, which may help with large or spread-out defects such as
-*pitted surface* or *crazing*.
+st.markdown("## RT-DETR: a transformer-based detector")
+st.graphviz_chart(detr_dot, width="stretch")
+st.markdown(
+    """
+RT-DETR ("Real-Time DEtection TRansformer") also starts with a convolutional backbone, but then uses
+**attention**: every location can be compared directly with every other location, which gives the
+network a global view of the photo. To stay fast, attention is applied only to the coarsest feature map.
 
-It selects 300 candidate locations (*queries*); a **decoder** refines each into one box. During
-training each real defect is matched to exactly one query, so the model learns not to produce
-duplicates and **needs no NMS** step.
-
-*Strengths:* global context, simpler output.
-*Possible weaknesses:* more computation; transformers are often said to need more data and to
-struggle with small objects. We test both claims.
+The network then selects 300 candidate locations (*queries*) and a decoder refines each of them into
+one box. During training, every real defect is matched to exactly one query, so the network learns not
+to produce duplicates and **no non-maximum suppression is needed**.
 """
-    )
+)
 
 st.markdown("## Side by side")
 compare = pd.DataFrame(
     {
-        "YOLOv8-m": ["Convolutional (CNN)", "≈ 26 M", "≈ 79", "Grid of anchor-free predictions",
-                     "Yes", "COCO (everyday objects)"],
-        "RT-DETR-L": ["CNN backbone + transformer", "≈ 32 M", "≈ 110", "300 learned queries",
-                      "No", "COCO (everyday objects)"],
+        "YOLOv8-m": ["Convolutional neural network", "25.9 million", "79", "SiLU",
+                     "Fixed grid, anchor-free", "Yes"],
+        "RT-DETR-L": ["CNN backbone + transformer", "32.8 million", "105", "ReLU, GELU (attention layers)",
+                      "300 learned queries", "No"],
     },
-    index=["Architecture", "Parameters", "GFLOPs per 640 px image", "How boxes are proposed",
-           "Needs NMS clean-up", "Pre-trained on"],
+    index=["Architecture", "Parameters", "Computation per photo (GFLOPs)", "Activation functions",
+           "How boxes are proposed", "Needs non-maximum suppression"],
 )
-st.dataframe(compare, width="stretch")
-st.caption("We picked the medium YOLO and large RT-DETR because they are of similar size, so neither "
-           "wins simply by being bigger. Figures are the published Ultralytics model specifications.")
+st.table(compare)
+st.markdown("<p class='small-note'>We chose the medium YOLOv8 and the large RT-DETR because they are of similar "
+            "size, so neither wins simply by being bigger.</p>", unsafe_allow_html=True)
 
-st.markdown("## Keeping the comparison fair")
+st.markdown("## How we trained them")
 st.markdown(
-    """
-Both models are trained with the **same software library** ([Ultralytics](https://docs.ultralytics.com)),
-which means everything except the network itself is shared:
+    "Both networks were trained with the same library (Ultralytics), so the data loading, augmentation, "
+    "schedule and evaluation were identical. Only the network itself differed."
+)
+setup = pd.DataFrame(
+    [
+        ("Starting point", "Weights pre-trained on COCO (everyday photos), then all layers fine-tuned on "
+                           "NEU-DET. This is transfer learning; no layers were frozen."),
+        ("Input size", "640 × 640 pixels (the 200 × 200 photos are scaled up)"),
+        ("Training length", "Up to 100 epochs, stopping early after 30 epochs without improvement"),
+        ("Model selection", "The epoch with the best validation mAP@0.5:0.95 was kept"),
+        ("Optimizer", "AdamW, learning rate 0.001 with a 3-epoch warm-up and linear decay, weight decay 0.0005"),
+        ("Batch size", "64 for both (YOLO: 16 photos × 4 accumulated steps; RT-DETR: 8 × 8, "
+                       "because it needs more GPU memory)"),
+        ("Data augmentation", "Mosaic (four photos combined into one), random scaling (±50%) and shifting "
+                              "(±10%), horizontal flips, brightness changes"),
+        ("Other", "Mixed-precision (FP16) training and an exponential moving average of the weights"),
+        ("Hardware", "NVIDIA T4 GPU on Google Colab"),
+    ],
+    columns=["Setting", "Value (both networks)"],
+).set_index("Setting")
+st.table(setup)
 
-| Setting | Value (both models) |
-|---|---|
-| Training / validation / test photos | identical split, seed 42 |
-| Image size | 640 × 640 |
-| Maximum training epochs | 100, early stop after 30 epochs without improvement |
-| Starting point | weights pre-trained on the COCO dataset (*transfer learning*) |
-| Data augmentation | identical (flips, mosaic, colour jitter, scaling) |
-| Model selection | best validation score; **test set used only once** at the end |
-| Hardware | NVIDIA T4 GPU (Google Colab) |
-
-Batch size differs (16 for YOLO, 8 for RT-DETR) only because RT-DETR needs more GPU memory.
-"""
+st.markdown("## Loss functions")
+st.markdown("The loss is what a network minimises during training. The two networks use different losses "
+            "because they produce their boxes differently.")
+losses = pd.DataFrame(
+    {
+        "YOLOv8-m": ["Binary cross-entropy", "CIoU loss + Distribution Focal Loss",
+                     "Task-aligned assigner: several grid positions per defect"],
+        "RT-DETR-L": ["Varifocal loss", "L1 loss + GIoU loss",
+                      "Hungarian matching: exactly one query per defect"],
+    },
+    index=["Defect type (classification)", "Box position", "Which predictions are trained on each defect"],
+)
+st.table(losses)
+st.markdown(
+    "<p class='small-note'>Dropout was not used in either network; both rely on data augmentation and weight "
+    "decay to limit overfitting. RT-DETR also receives losses after each of its six decoder layers and from "
+    "100 denoising queries, which speed up its training.</p>",
+    unsafe_allow_html=True,
 )
 
-with st.expander("The training code"):
+with st.expander("Training code"):
     st.code(
         """from ultralytics import RTDETR, YOLO
 
@@ -134,5 +141,7 @@ model.train(
 )""",
         language="python",
     )
-    st.caption("Full scripts: `src/train.py` and `src/evaluate.py` in the "
-               + (f"[project repository]({REPO_URL})." if REPO_URL else "project repository."))
+    if REPO_URL:
+        st.markdown(f"The full scripts are in the [project repository]({REPO_URL}) under `src/`.")
+
+page_footer()

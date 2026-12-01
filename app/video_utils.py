@@ -13,12 +13,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 try:  # works both inside the app (sys.path = app/) and from src/ scripts
-    from common import CLASS_COLORS, class_label
+    from common import draw_box_labels
 except ImportError:  # pragma: no cover
-    from app.common import CLASS_COLORS, class_label
+    from app.common import draw_box_labels
 
 DISPLAY_MIN, DISPLAY_MAX = 600, 720  # output video size (px, longest side)
 
@@ -64,14 +64,7 @@ def annotate(frame: np.ndarray, dets) -> np.ndarray:
     h, w = frame.shape[:2]
     W, H = _display_size(w, h)
     img = Image.fromarray(frame).convert("RGB").resize((W, H), Image.BILINEAR)
-    d = ImageDraw.Draw(img)
-    for cls, x1, y1, x2, y2, conf, tid in dets:
-        color = CLASS_COLORS.get(cls, (255, 255, 0))
-        d.rectangle([x1 * W, y1 * H, x2 * W, y2 * H], outline=color, width=3)
-        text = (f"#{tid} " if tid is not None else "") + f"{class_label(cls)} {conf:.2f}"
-        ty = y1 * H - 14 if y1 * H > 14 else y1 * H + 3
-        d.rectangle([x1 * W + 1, ty - 1, x1 * W + 5 + d.textlength(text), ty + 12], fill=color)
-        d.text((x1 * W + 3, ty), text, fill=(255, 255, 255))
+    draw_box_labels(img, [d[:6] for d in dets], prefix=[f"#{d[6]}  " if d[6] is not None else "" for d in dets])
     return np.asarray(img)
 
 

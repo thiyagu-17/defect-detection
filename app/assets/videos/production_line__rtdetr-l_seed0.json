@@ -1,8 +1,8 @@
 {
   "frames": 111,
   "conf": 0.6,
-  "ms_per_frame": 734.8,
-  "wall_seconds": 91.4,
+  "ms_per_frame": 654.8,
+  "wall_seconds": 79.2,
   "detections_per_frame": [
     4,
     3,

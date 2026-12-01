@@ -1,232 +1,266 @@
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 import streamlit as st
 
-from common import (RESULTS, class_label, color_map, full_data_mean, load_results, model_base,
-                    model_family, page_header, pretty_model, read_csv, results_missing_notice, run_fraction)
+from common import (METRICS, PLOT_CFG, RESULTS, SIZE_EDGES, best_conf, class_label, color_map, full_data_mean,
+                    load_results, model_base, page_footer, page_header, pct, pretty_model, read_csv,
+                    results_missing_notice, run_fraction, style_fig)
+
+GFLOPS = {"yolov8m": 78.7, "rtdetr-l": 105.4}  # from the Ultralytics model summaries at 640 px
 
 page_header(
     "Results",
-    "All scores are measured on the 270 test photos that neither model saw during training or model selection.",
+    "All scores were measured on the 270 test photos (620 defects). Neither network saw these photos during "
+    "training, and they were not used to choose the best epoch.",
 )
 
 summary, per_class, by_size = load_results()
 if summary is None or summary.empty:
     results_missing_notice()
+    page_footer()
     st.stop()
-
-with st.expander("How to read the scores", icon=":material/help:"):
-    st.markdown(
-        """
-- **Precision**: of the boxes a model drew, how many were real defects. *High = few false alarms.*
-- **Recall**: of the real defects, how many the model found. *High = few missed defects.*
-- **AP (average precision)** combines both over all confidence thresholds into one number per
-  defect type, from 0 (useless) to 1 (perfect). **mAP** is the mean over the six defect types.
-- **mAP@0.5** counts a box as correct if it overlaps the true box by at least 50% (IoU ≥ 0.5).
-  **mAP@0.5:0.95** averages over stricter overlaps from 50% to 95%, so it also rewards *precise* boxes.
-  It is the main metric used in research, and our headline number.
-"""
-    )
 
 head = full_data_mean(summary)
 names = list(head["name"])
 cmap = color_map(names)
-PLOT_CFG = {"displayModeBar": False}
+runs = {r["name"]: r for _, r in head.iterrows()}
+two = len(names) == 2
 
 
-def fmt(row, col, digits=3):
-    v = row[col]
-    std = row.get(f"{col}_std")
-    return f"{v:.{digits}f}" + (f" ± {std:.{digits}f}" if pd.notna(std) and row["n_runs"] > 1 else "")
+def winner_table(rows, higher_better, first="", better_col=True):
+    """Markdown table: one row per metric, the better value in bold, optionally a 'Better' column."""
+    better_col = better_col and two
+    lines = [f"| {first} | " + " | ".join(names) + (" | Better |" if better_col else " |"),
+             "|:---|" + "---:|" * len(names) + (":---|" if better_col else "")]
+    for label, values, fmt, hb in zip(rows["label"], rows["values"], rows["fmt"], higher_better):
+        best = (max if hb else min)(values)
+        unique = values.count(best) == 1
+        cells = [f"**{fmt(v)}**" if v == best and unique else fmt(v) for v in values]
+        better = (names[values.index(best)] if unique else "Equal") if better_col else None
+        lines.append(f"| {label} | " + " | ".join(cells) + (f" | {better} |" if better_col else " |"))
+    return "\n".join(lines)
 
 
-# ---------------------------------------------------------------- headline cards
-cols = st.columns(len(head))
-best = head["mAP50_95"].max()
-for col, (_, r) in zip(cols, head.iterrows()):
-    with col.container(border=True):
-        st.markdown(f"#### <span style='color:{cmap[r['name']]}'>■</span> {r['name']}", unsafe_allow_html=True)
-        st.caption(f"{model_family(r['base'])} · {r['params_M']:.1f} M parameters"
-                   + (f" · mean of {r['n_runs']} runs" if r["n_runs"] > 1 else ""))
-        a, b, c = st.columns(3)
-        a.metric("mAP@0.5:0.95", fmt(r, "mAP50_95"),
-                 delta=None if r["mAP50_95"] == best else f"{r['mAP50_95'] - best:+.3f} vs best")
-        b.metric("mAP@0.5", fmt(r, "mAP50"))
-        if pd.notna(r.get("latency_ms_bs1")):
-            c.metric("Time per photo", f"{r['latency_ms_bs1']:.1f} ms")
+# ---------------------------------------------------------------- metric definitions
+st.markdown("## How the networks are scored")
+st.markdown("\n".join(
+    ["| Metric | What it measures | Better |", "|:---|:---|:---|"]
+    + [f"| {lbl} | {desc} | {direction.capitalize()} |" for lbl, direction, desc in METRICS.values()]))
 
-if "device" in summary.columns and summary["device"].notna().any():
-    st.caption(f"Speed measured one photo at a time on: {', '.join(summary['device'].dropna().unique())}.")
-
-tabs = st.tabs(["Overall", "Per defect type", "Small defects", "Speed vs accuracy",
-                "Less training data", "Training curves", "Confusion matrices"])
+conf_note = ", ".join(f"{pretty_model(r)}: {best_conf(r):.2f}" for r in summary["model"]
+                      if run_fraction(r) == 1)
+st.markdown(
+    f"<p class='small-note'>Precision and recall depend on a confidence threshold: boxes the network is less "
+    f"sure about are discarded. We report each network at its own best threshold ({conf_note}), the point where "
+    "precision and recall are best balanced (highest F1 score). mAP does not depend on a threshold, which is "
+    "why it is the main metric.</p>",
+    unsafe_allow_html=True,
+)
 
 # ---------------------------------------------------------------- overall
-with tabs[0]:
-    metrics = {"mAP50_95": "mAP@0.5:0.95", "mAP50": "mAP@0.5", "precision": "Precision", "recall": "Recall"}
-    long = head.melt(id_vars="name", value_vars=list(metrics), var_name="metric", value_name="score")
-    long["metric"] = long["metric"].map(metrics)
-    fig = px.bar(long, x="metric", y="score", color="name", barmode="group", text_auto=".3f",
-                 color_discrete_map=cmap, labels={"metric": "", "name": ""})
-    fig.update_layout(height=420, yaxis_range=[0, 1], margin=dict(t=10))
-    st.plotly_chart(fig, config=PLOT_CFG)
-    table = head.set_index("name")[["params_M", *metrics, "latency_ms_bs1"]].rename(
-        columns={**metrics, "params_M": "Params (M)", "latency_ms_bs1": "ms / photo"})
-    st.dataframe(table.style.format("{:.3f}").format("{:.1f}", subset=["Params (M)", "ms / photo"]),
-                 width="stretch")
+st.markdown("## Overall")
+keys = ["mAP50_95", "mAP50", "precision", "recall", "latency_ms_bs1", "params_M"]
+fmts = {"latency_ms_bs1": lambda v: f"{v:.1f} ms", "params_M": lambda v: f"{v:.1f} M"}
+rows = {"label": [METRICS[k][0] for k in keys],
+        "values": [[float(runs[n][k]) for n in names] for k in keys],
+        "fmt": [fmts.get(k, pct) for k in keys]}
+c1, c2 = st.columns([1, 1], gap="large")
+with c1:
+    st.markdown(winner_table(rows, [METRICS[k][1] == "higher" for k in keys], first="Metric"))
+    if two:
+        a, b = sorted(names, key=lambda n: -runs[n]["mAP50_95"])
+        fa, fb = sorted(names, key=lambda n: runs[n]["latency_ms_bs1"])
+        gap = 100 * (runs[a]["mAP50_95"] - runs[b]["mAP50_95"])
+        ratio = runs[fb]["latency_ms_bs1"] / runs[fa]["latency_ms_bs1"]
+        st.markdown(
+            f"{a} scored {gap:.1f} percentage points higher on the main metric"
+            + (f" and was {ratio:.1f} times as fast." if fa == a else
+               f", while {fa} was {ratio:.1f} times as fast.")
+        )
+with c2:
+    acc = ["mAP50_95", "mAP50", "precision", "recall"]
+    long = head.melt(id_vars="name", value_vars=acc, var_name="metric", value_name="score")
+    long["metric"] = long["metric"].map(lambda k: METRICS[k][0])
+    long["score"] *= 100
+    fig = px.bar(long, x="metric", y="score", color="name", barmode="group", text_auto=".1f",
+                 color_discrete_map=cmap, labels={"metric": "", "score": "Score (%)", "name": ""})
+    fig.update_yaxes(range=[0, 100])
+    st.plotly_chart(style_fig(fig, 340), config=PLOT_CFG)
 
 # ---------------------------------------------------------------- per class
-with tabs[1]:
-    if per_class is None or per_class.empty:
-        st.info("Per-class results not available.")
-    else:
-        pc = full_data_mean(per_class, keys=("class",))
-        metric = st.segmented_control("Metric", ["AP50_95", "AP50"], default="AP50_95",
-                                      format_func={"AP50_95": "AP@0.5:0.95", "AP50": "AP@0.5"}.get)
-        metric = metric or "AP50_95"
-        pc["defect"] = pc["class"].map(class_label)
-        fig = px.bar(pc, x="defect", y=metric, color="name", barmode="group", text_auto=".2f",
-                     color_discrete_map=cmap, labels={"defect": "", metric: "average precision", "name": ""})
-        fig.update_layout(height=420, yaxis_range=[0, 1], margin=dict(t=10))
-        st.plotly_chart(fig, config=PLOT_CFG)
+if per_class is not None and not per_class.empty:
+    st.markdown("## By defect type")
+    pc = full_data_mean(per_class, keys=("class",))
+    pc["defect"] = pc["class"].map(class_label)
+    metric = st.radio("Metric", ["AP50_95", "AP50"], horizontal=True, key="pc_metric",
+                      format_func={"AP50_95": "AP@0.5:0.95", "AP50": "AP@0.5"}.get)
+    wide = pc.pivot(index="defect", columns="name", values=metric)[names]
+    plot = pc.assign(score=pc[metric] * 100)
+    fig = px.bar(plot, x="defect", y="score", color="name", barmode="group", text_auto=".1f",
+                 color_discrete_map=cmap, labels={"defect": "", "score": "Average precision (%)", "name": ""})
+    fig.update_traces(textangle=0, textposition="outside", textfont_size=11, cliponaxis=False)
+    fig.update_yaxes(range=[0, 75])
+    st.plotly_chart(style_fig(fig, 340), config=PLOT_CFG)
+    c1, c2 = st.columns([1, 1], gap="large")
+    with c1:
+        st.markdown(winner_table({"label": list(wide.index), "values": [list(map(float, r)) for r in wide.values],
+                                  "fmt": [pct] * len(wide)}, [True] * len(wide), first="Defect type",
+                                 better_col=False))
+    if two:
+        diff = (wide[names[0]] - wide[names[1]])
+        lead = diff[diff > 0].index.tolist()
+        hardest = wide.mean(axis=1).idxmin()
+        with c2:
+            st.markdown(
+                f"{names[0]} was ahead on {len(lead)} of {len(diff)} defect types"
+                + (f", and {names[1]} was ahead on {', '.join(d.lower() for d in diff[diff < 0].index)}."
+                   if (diff < 0).any() else ".")
+                + f" {hardest} was the hardest type for both networks. The better value in each row is in bold."
+            )
 
-        if len(names) == 2:
-            wide = pc.pivot(index="defect", columns="name", values=metric)
-            diff = (wide[names[1]] - wide[names[0]]).sort_values()
-            st.markdown(f"**Difference per defect type** ({names[1]} minus {names[0]}; "
-                        f"bars to the right favour {names[1]})")
-            fig = go.Figure(go.Bar(x=diff.values, y=diff.index, orientation="h",
-                                   marker_color=[cmap[names[1]] if v > 0 else cmap[names[0]] for v in diff]))
-            fig.update_layout(height=300, margin=dict(t=10), xaxis_title="AP difference")
-            st.plotly_chart(fig, config=PLOT_CFG)
-
-# ---------------------------------------------------------------- small defects
-with tabs[2]:
-    if by_size is None or by_size.empty:
-        st.info("Size analysis not available.")
-    else:
-        sz = by_size.copy()
-        if "threshold" not in sz.columns:  # older result files: fixed 0.25 threshold, recall only
-            sz["threshold"] = "fixed"
-        thresholds = [t for t in ("best_f1", "fixed") if t in set(sz["threshold"])]
-        labels = {"best_f1": "Each model's best threshold", "fixed": "Same threshold (0.25)"}
-        thr = st.segmented_control("Confidence threshold", thresholds, default=thresholds[0],
-                                   format_func=labels.get, key="size_thr") or thresholds[0]
-        sz = sz[sz["threshold"] == thr].drop(columns=["threshold"])
-        bs = full_data_mean(sz, keys=("size",))
-        bs["size"] = pd.Categorical(bs["size"], ["small", "medium", "large"], ordered=True)
-        bs = bs.sort_values("size")
-
-        metrics_here = [m for m in ("recall", "precision") if m in bs.columns]
-        cols = st.columns(len(metrics_here))
-        for col, metric in zip(cols, metrics_here):
-            with col:
-                st.markdown(f"**{metric.capitalize()}**  \n"
-                            + ("<span style='opacity:.7'>share of real defects that were found</span>"
-                               if metric == "recall" else
-                               "<span style='opacity:.7'>share of drawn boxes that were real defects</span>"),
-                            unsafe_allow_html=True)
-                fig = px.bar(bs, x="size", y=metric, color="name", barmode="group", text_auto=".2f",
-                             color_discrete_map=cmap, labels={"size": "defect size (by area)", "name": ""})
-                fig.update_layout(height=360, yaxis_range=[0, 1], margin=dict(t=10), showlegend=False)
-                st.plotly_chart(fig, config=PLOT_CFG, key=f"size_{metric}")
-
-        n = bs.groupby("size", observed=True)["n_boxes"].first()
-        conf_note = ""
-        if "conf" in sz.columns and thr == "best_f1":
-            confs = sz.groupby("model")["conf"].first()
-            conf_note = " (" + ", ".join(f"{pretty_model(m)}: {c:.2f}" for m, c in confs.items()) + ")"
+# ---------------------------------------------------------------- by size
+if by_size is not None and not by_size.empty:
+    st.markdown("## By defect size")
+    sz = by_size.copy()
+    if "threshold" not in sz.columns:
+        sz["threshold"] = "fixed"
+    thr = "best_f1" if "best_f1" in set(sz["threshold"]) else "fixed"
+    bs = full_data_mean(sz[sz["threshold"] == thr].drop(columns=["threshold"]), keys=("size",))
+    bs["size"] = pd.Categorical(bs["size"], ["small", "medium", "large"], ordered=True)
+    bs = bs.sort_values("size")
+    n = bs.groupby("size", observed=True)["n_boxes"].first()
+    s1, s2 = SIZE_EDGES
+    st.markdown(
+        f"We sorted the {int(n.sum())} test defects by area and split them into three equal groups. **Small** "
+        f"defects cover less than {s1:.1%} of the photo (smaller than about {200 * s1 ** .5:.0f} × "
+        f"{200 * s1 ** .5:.0f} pixels), **medium** ones {s1:.1%} to {s2:.1%}, and **large** ones more than "
+        f"{s2:.1%}. This tests the common claim that transformer detectors miss small objects."
+    )
+    metrics_here = [m for m in ("recall", "precision") if m in bs.columns]
+    cols = st.columns(len(metrics_here), gap="large")
+    for col, m in zip(cols, metrics_here):
+        with col:
+            st.markdown(f"**{METRICS[m][0]}**: {METRICS[m][2].split('.')[0].lower()}.")
+            plot = bs.assign(score=bs[m] * 100, size_label=bs["size"].astype(str).str.capitalize())
+            fig = px.bar(plot, x="size_label", y="score", color="name", barmode="group", text_auto=".1f",
+                         color_discrete_map=cmap, labels={"size_label": "", "score": f"{METRICS[m][0]} (%)",
+                                                          "name": ""})
+            fig.update_yaxes(range=[0, 100])
+            st.plotly_chart(style_fig(fig, 320), config=PLOT_CFG, key=f"size_{m}")
+    if two and "precision" in bs.columns:
+        sm = bs[bs["size"] == "small"].set_index("name")
         st.markdown(
-            f"The {int(n.sum())} test defects are sorted by area and split into three equal groups: "
-            f"**small** ({int(n.get('small', 0))}), **medium** ({int(n.get('medium', 0))}) and "
-            f"**large** ({int(n.get('large', 0))}). A defect counts as found when a box with the right label "
-            "overlaps it by IoU ≥ 0.5. This tests the common claim that transformer detectors miss small objects."
+            f"On small defects, {names[0]} found {pct(sm.loc[names[0], 'recall'], 0)} and {names[1]} found "
+            f"{pct(sm.loc[names[1], 'recall'], 0)}, with {pct(sm.loc[names[0], 'precision'], 0)} and "
+            f"{pct(sm.loc[names[1], 'precision'], 0)} of their boxes correct. Scores are at each network's best "
+            "threshold; a box counts as correct when it has the right type and overlaps the true box by at least 50%."
         )
-        st.caption(
-            "Why two thresholds? Each detector outputs a confidence score per box, but the two models score on "
-            "different scales: RT-DETR's scores run higher, so at the same cut-off it keeps many more boxes. "
-            "That finds more defects but also produces more false alarms. Comparing each model at its own "
-            f"best balance of precision and recall (maximum F1){conf_note} is the fair comparison; it is also "
-            "where the precision and recall in the Overall tab are measured."
-        )
+    if thr == "best_f1" and "fixed" in set(sz["threshold"]):
+        with st.expander("Why each network is scored at its own threshold"):
+            fx = full_data_mean(sz[sz["threshold"] == "fixed"].drop(columns=["threshold"]), keys=("size",))
+            tot = fx.groupby("name")["n_pred"].sum()
+            st.markdown(
+                "The two networks score confidence on different scales. With the same cut-off of 0.25 for both, "
+                + ", ".join(f"{k} drew {int(v):,} boxes" for k, v in tot.items())
+                + f" for {int(n.sum())} real defects. The network that draws more boxes finds more defects but "
+                "also produces many more false alarms, so a shared threshold would make the comparison depend on "
+                "calibration rather than on detection quality."
+            )
 
-# ---------------------------------------------------------------- speed vs accuracy
-with tabs[3]:
-    if head["latency_ms_bs1"].notna().any():
-        fig = px.scatter(head, x="latency_ms_bs1", y="mAP50_95", color="name", size="params_M",
-                         text="name", color_discrete_map=cmap, size_max=40,
-                         labels={"latency_ms_bs1": "milliseconds per photo (lower is faster)",
-                                 "mAP50_95": "mAP@0.5:0.95 (higher is better)", "name": ""})
+# ---------------------------------------------------------------- speed
+if head["latency_ms_bs1"].notna().any():
+    st.markdown("## Speed")
+    c1, c2 = st.columns([1, 1], gap="large")
+    with c1:
+        st.markdown("\n".join(
+            ["| Network | Time per photo | Photos / s | Parameters | GFLOPs |", "|:---|---:|---:|---:|---:|"]
+            + [f"| {x} | {runs[x]['latency_ms_bs1']:.1f} ms | {1000 / runs[x]['latency_ms_bs1']:.0f} | "
+               f"{runs[x]['params_M']:.1f} M | {GFLOPS.get(runs[x]['base'], float('nan')):.0f} |" for x in names]))
+        dev = ", ".join(summary["device"].dropna().unique()) if "device" in summary.columns else "GPU"
+        st.markdown(f"<p class='small-note'>Hardware: {dev}. One photo at a time, network inference only "
+                    "(loading and drawing the boxes are not included).</p>", unsafe_allow_html=True)
+    with c2:
+        plot = head.assign(score=head["mAP50_95"] * 100)
+        fig = px.scatter(plot, x="latency_ms_bs1", y="score", color="name", size="params_M", text="name",
+                         color_discrete_map=cmap, size_max=38,
+                         labels={"latency_ms_bs1": "Time per photo (ms)", "score": "mAP@0.5:0.95 (%)", "name": ""})
         fig.update_traces(textposition="top center")
-        fig.update_layout(height=430, showlegend=False, margin=dict(t=10))
-        st.plotly_chart(fig, config=PLOT_CFG)
-        st.caption("Bubble size = number of parameters. The ideal model sits in the top-left corner: "
-                   "fast and accurate.")
-    else:
-        st.info("Speed was not measured.")
+        fig.update_xaxes(range=[0, head["latency_ms_bs1"].max() * 1.3])
+        fig.update_yaxes(range=[0, max(60, plot["score"].max() * 1.3)])
+        st.plotly_chart(style_fig(fig, 320, legend=False), config=PLOT_CFG)
+        st.markdown("<p class='small-note'>Top left is best: higher accuracy in less time. "
+                    "Circle size shows the number of parameters.</p>", unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- data efficiency
-with tabs[4]:
-    s = summary.copy()
-    s["fraction"] = s["model"].map(run_fraction)
-    if (s["fraction"] < 1).any():
-        s["base"] = s["model"].map(model_base)
-        eff = s.groupby(["base", "fraction"])["mAP50_95"].agg(["mean", "std"]).reset_index()
-        eff["name"] = eff["base"].map(pretty_model)
-        fig = px.line(eff, x="fraction", y="mean", color="name", markers=True, error_y="std",
-                      color_discrete_map=cmap,
-                      labels={"fraction": "share of training photos used", "mean": "mAP@0.5:0.95", "name": ""})
-        fig.update_layout(height=420, xaxis_tickformat=".0%", yaxis_range=[0, 1], margin=dict(t=10))
-        st.plotly_chart(fig, config=PLOT_CFG)
-        st.caption("Each model was retrained from the same starting point on a random 25%, 50% and 100% of "
-                   "the training photos and scored on the same full test set. A flatter line means the "
-                   "model needs less data.")
-    else:
-        st.info("The reduced-data experiments have not been run yet.", icon=":material/hourglass_top:")
-
-# ---------------------------------------------------------------- training curves
-with tabs[5]:
-    logs = {}
-    for run in summary["model"]:
-        df = read_csv(str(RESULTS / run / "training_log.csv"))
-        if df is not None:
-            df.columns = [c.strip() for c in df.columns]
-            logs[run] = df
-    if not logs:
-        st.info("Training logs not available.")
-    else:
-        common_cols = sorted(set.intersection(*(set(d.columns) for d in logs.values())) - {"epoch", "time"})
-        nice = {"metrics/mAP50-95(B)": "validation mAP@0.5:0.95", "metrics/mAP50(B)": "validation mAP@0.5",
-                "metrics/precision(B)": "validation precision", "metrics/recall(B)": "validation recall"}
-        options = [c for c in nice if c in common_cols] + [c for c in common_cols if c not in nice]
-        col = st.selectbox("Curve", options, format_func=lambda c: nice.get(c, c))
-        rows = [pd.DataFrame({"epoch": d["epoch"], "value": d[col], "run": pretty_model(r) +
-                              (f" seed {r.split('seed')[-1]}" if "seed" in r else "")})
+# ---------------------------------------------------------------- training
+logs = {}
+for run in summary["model"]:
+    df = read_csv(str(RESULTS / run / "training_log.csv"))
+    if df is not None:
+        df.columns = [c.strip() for c in df.columns]
+        logs[run] = df
+if logs:
+    st.markdown("## Training")
+    curves, notes = [], []
+    for run, d in logs.items():
+        m = d["metrics/mAP50-95(B)"]
+        curves.append(pd.DataFrame({"epoch": d["epoch"], "score": m * 100, "name": pretty_model(run)}))
+        best_ep = int(d["epoch"][m.idxmax()])
+        last_ep = int(d["epoch"].max())
+        notes.append(f"{pretty_model(run)} reached its best validation score of {pct(m.max())} at epoch {best_ep}"
+                     + (f" and training stopped early at epoch {last_ep}" if last_ep < 100 else
+                        f", the last of its {last_ep} epochs"))
+    fig = px.line(pd.concat(curves), x="epoch", y="score", color="name", color_discrete_map=cmap,
+                  labels={"epoch": "Epoch", "score": "Validation mAP@0.5:0.95 (%)", "name": ""})
+    c1, c2 = st.columns([3, 2], gap="large")
+    with c1:
+        st.plotly_chart(style_fig(fig, 340), config=PLOT_CFG)
+    with c2:
+        st.markdown(". ".join(notes) + ".")
+        st.markdown(
+            "The curves show the score on the validation photos after each epoch. A curve that flattens or drops "
+            "while training continues means the network has stopped learning things that generalise and has "
+            "started to overfit."
+        )
+    with st.expander("Loss curves"):
+        options = sorted({c for d in logs.values() for c in d.columns if c.startswith(("train/", "val/"))})
+        col = st.selectbox("Curve", options, key="loss_curve")
+        rows = [pd.DataFrame({"epoch": d["epoch"], "value": d[col], "name": pretty_model(r)})
                 for r, d in logs.items() if col in d]
-        curves = pd.concat(rows)
-        run_colors = {}
-        for r in logs:
-            label = pretty_model(r) + (f" seed {r.split('seed')[-1]}" if "seed" in r else "")
-            run_colors[label] = cmap.get(pretty_model(model_base(r)), "#6b7280")
-        fig = px.line(curves, x="epoch", y="value", color="run", color_discrete_map=run_colors,
-                      labels={"value": nice.get(col, col), "run": ""})
-        fig.update_layout(height=420, margin=dict(t=10))
-        st.plotly_chart(fig, config=PLOT_CFG)
-        st.caption("Loss names differ between the models (YOLO: box/cls/dfl loss; RT-DETR: GIoU/cls/L1 loss), "
-                   "so only the curves both models share are listed.")
+        fig = px.line(pd.concat(rows), x="epoch", y="value", color="name", color_discrete_map=cmap,
+                      labels={"epoch": "Epoch", "value": col, "name": ""})
+        st.plotly_chart(style_fig(fig, 300), config=PLOT_CFG)
+        st.markdown("<p class='small-note'>The networks use different losses (see Analysis), so only curves a "
+                    "network actually logs are shown for it.</p>", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- reduced data (only if run)
+s = summary.assign(fraction=summary["model"].map(run_fraction))
+if (s["fraction"] < 1).any():
+    st.markdown("## Less training data")
+    s["base"] = s["model"].map(model_base)
+    eff = s.groupby(["base", "fraction"])["mAP50_95"].mean().reset_index()
+    eff["name"] = eff["base"].map(pretty_model)
+    eff["score"] = eff["mAP50_95"] * 100
+    fig = px.line(eff, x="fraction", y="score", color="name", markers=True, color_discrete_map=cmap,
+                  labels={"fraction": "Share of training photos used", "score": "mAP@0.5:0.95 (%)", "name": ""})
+    fig.update_xaxes(tickformat=".0%")
+    st.plotly_chart(style_fig(fig, 340), config=PLOT_CFG)
 
 # ---------------------------------------------------------------- confusion matrices
-with tabs[6]:
-    runs = [r for r in summary["model"] if (RESULTS / r / "confusion_matrix_normalized.png").exists()]
-    if not runs:
-        st.info("Confusion matrices not available.")
-    else:
-        st.markdown("Each column is the true defect type, each row what the model predicted. "
-                    "The diagonal shows correct detections; *background* means a defect was missed "
-                    "(bottom row) or a box was drawn where there is no defect (right column).")
-        cols = st.columns(min(len(runs), 2))
-        for i, r in enumerate(runs):
-            with cols[i % len(cols)]:
-                st.markdown(f"**{pretty_model(r)}**")
-                st.image(str(RESULTS / r / "confusion_matrix_normalized.png"), width="stretch")
+cm_runs = [r for r in summary["model"] if (RESULTS / r / "confusion_matrix_normalized.png").exists()]
+if cm_runs:
+    st.markdown("## Where the errors are")
+    st.markdown(
+        "Each column is a true defect type and each row is what the network predicted, as a share of the column. "
+        "The diagonal shows defects that were found and given the right type. The bottom row (*background*) "
+        "shows the share of each type that was missed. The right-hand column covers false alarms, boxes drawn "
+        "where there was no defect, and shows which types they were labelled as. These matrices count a box as "
+        "a match at 50% overlap and confidence 0.25 for both networks, so they show the kinds of mistakes "
+        "rather than the exact scores above."
+    )
+    cols = st.columns(min(len(cm_runs), 2), gap="large")
+    for i, r in enumerate(cm_runs):
+        with cols[i % len(cols)]:
+            st.markdown(f"**{pretty_model(r)}**")
+            st.image(str(RESULTS / r / "confusion_matrix_normalized.png"), width="stretch")
+
+page_footer()
