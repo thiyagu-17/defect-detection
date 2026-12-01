@@ -1,7 +1,7 @@
 import streamlit as st
 from PIL import Image
 
-from common import CLASS_INFO, CLASSES, SAMPLES, draw_boxes, page_header, read_gt
+from common import CLASS_INFO, CLASSES, REPO_URL, SAMPLES, draw_boxes, page_header, read_gt
 
 page_header(
     "Finding defects in steel with AI",
@@ -74,3 +74,5 @@ c1.page_link("views/data.py", label="The data", icon=":material/dataset:")
 c2.page_link("views/models.py", label="How the models work", icon=":material/account_tree:")
 c3.page_link("views/results.py", label="Results", icon=":material/leaderboard:")
 c4.page_link("views/demo.py", label="Try it yourself", icon=":material/photo_camera:")
+if REPO_URL:
+    st.caption(f"Source code, trained models and results: [GitHub repository]({REPO_URL})")

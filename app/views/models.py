@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from common import FAMILY_COLORS, page_header
+from common import FAMILY_COLORS, REPO_URL, page_header
 
 page_header(
     "How the two detectors work",
@@ -134,4 +134,5 @@ model.train(
 )""",
         language="python",
     )
-    st.caption("Full scripts: `src/train.py` and `src/evaluate.py` in the project repository.")
+    st.caption("Full scripts: `src/train.py` and `src/evaluate.py` in the "
+               + (f"[project repository]({REPO_URL})." if REPO_URL else "project repository."))

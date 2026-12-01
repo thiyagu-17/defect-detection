@@ -19,7 +19,7 @@ SAMPLES = APP_DIR / "assets" / "samples"
 KAGGLE_URL = "https://www.kaggle.com/datasets/kaustubhdikshit/neu-surface-defect-database"
 # Set this to a public link (e.g. a GitHub Release asset) once the processed dataset zip is uploaded.
 PROCESSED_DATA_URL = None
-REPO_URL = None  # e.g. "https://github.com/<you>/defect-detection"
+REPO_URL = "https://github.com/thiyagu-17/defect-detection"
 
 CLASSES = ["crazing", "inclusion", "patches", "pitted_surface", "rolled-in_scale", "scratches"]
 CLASS_INFO = {
