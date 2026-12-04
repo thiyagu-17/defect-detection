@@ -19,8 +19,14 @@ SAMPLES = APP_DIR / "assets" / "samples"
 TEAM = ["Thiyagu Rajendran", "Natarajan Krishnan"]
 PROGRAM = "MS in Data Science, University of Colorado Boulder"
 KAGGLE_URL = "https://www.kaggle.com/datasets/kaustubhdikshit/neu-surface-defect-database"
-PROCESSED_DATA_URL = None  # public link to the processed dataset, if one is published
 REPO_URL = "https://github.com/thiyagu-17/defect-detection"
+PROCESSED_DATA_URL = f"{REPO_URL}/tree/main/data/processed"
+FIG_ASSETS = APP_DIR / "assets" / "figures"
+
+
+def code_url(path: str) -> str:
+    """Link to a file in the project repository."""
+    return f"{REPO_URL}/blob/main/{path}"
 
 # Size groups used in the defect-size analysis (src/evaluate.py): the 620 test boxes split into
 # equal thirds by area, as a fraction of the photo's area.
@@ -251,6 +257,13 @@ def page_footer():
         + (f" · <a href='{REPO_URL}' target='_blank'>Source code</a>" if REPO_URL else "") + "</div>",
         unsafe_allow_html=True,
     )
+
+
+def links_box(title: str, items):
+    """A bordered box of (label, url, description) links."""
+    with st.container(border=True):
+        lines = [f"**{title}**"] + [f"[{label}]({url}): {text}" for label, url, text in items]
+        st.markdown("  \n".join(lines))
 
 
 def results_missing_notice():

@@ -98,13 +98,12 @@ and RT-DETR 29.
 
 | Page | What it shows |
 |---|---|
-| Introduction | The problem in plain words and an example of each defect type |
-| Data & Prep | The dataset, how it was cleaned and split, and charts of its contents |
-| Analysis: Models | How YOLOv8 and RT-DETR work, with diagrams, and how the comparison was kept fair |
-| Results | Interactive charts: overall scores, per defect type, small defects, speed vs. accuracy, training curves and confusion matrices |
-| Try It | Run both models on a test photo or your own image and compare them with the expert's boxes |
-| Video | The models inspect a moving steel strip frame by frame and count each defect once using tracking |
-| Conclusions | Key findings, limitations and next steps |
+| Introduction | The problem in plain words, the questions we asked and an example of each defect type |
+| Data | The dataset, how we cleaned and split it, a before-and-after label example, and charts of its contents |
+| Models | Why we chose YOLOv8 and RT-DETR, how they work, with diagrams, and how we kept the comparison fair |
+| Results | Interactive charts: overall scores, per defect type, small defects, speed, training curves and confusion matrices |
+| Conclusions | What we found, answered question by question, with example detections, limitations and next steps |
+| Try It | Run both networks on a test photo, your own image or a video of a moving steel strip |
 
 ## Limitations
 
@@ -124,6 +123,7 @@ and RT-DETR 29.
 | `notebooks/` | The notebook used to train both models on Google Colab |
 | `models/` | The trained YOLOv8-m and RT-DETR-L weights |
 | `results/` | Test-set scores, per-class AP, size analysis, training logs and confusion matrices |
+| `data/processed/` | The cleaned dataset: photos and labels split into train / validation / test (YOLO and COCO formats) |
 | `figures/` | Dataset charts and the train / validation / test split |
 
 ## Dataset citation

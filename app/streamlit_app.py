@@ -41,10 +41,10 @@ table {font-size: 0.95rem;}
 VIEWS = Path(__file__).resolve().parent / "views"
 pages = [
     st.Page(VIEWS / "intro.py", title="Introduction", default=True),
-    st.Page(VIEWS / "data.py", title="Data & Prep", url_path="data"),
-    st.Page(VIEWS / "models.py", title="Analysis", url_path="analysis"),
+    st.Page(VIEWS / "data.py", title="Data", url_path="data"),
+    st.Page(VIEWS / "models.py", title="Models", url_path="models"),
     st.Page(VIEWS / "results.py", title="Results", url_path="results"),
-    st.Page(VIEWS / "demo.py", title="Try It", url_path="try-it"),
     st.Page(VIEWS / "conclusions.py", title="Conclusions", url_path="conclusions"),
+    st.Page(VIEWS / "demo.py", title="Try It", url_path="try-it"),
 ]
 st.navigation(pages, position="top").run()

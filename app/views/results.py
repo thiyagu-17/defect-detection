@@ -2,7 +2,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import (METRICS, PLOT_CFG, RESULTS, SIZE_EDGES, best_conf, class_label, color_map, full_data_mean,
+from common import (METRICS, PLOT_CFG, RESULTS, SIZE_EDGES, best_conf, class_label, code_url, color_map,
+                    full_data_mean, links_box,
                     load_results, model_base, page_footer, page_header, pct, pretty_model, read_csv,
                     results_missing_notice, run_fraction, style_fig)
 
@@ -40,6 +41,14 @@ def winner_table(rows, higher_better, first="", better_col=True):
         lines.append(f"| {label} | " + " | ".join(cells) + (f" | {better} |" if better_col else " |"))
     return "\n".join(lines)
 
+
+links_box("Code and models behind these results", [
+    ("Evaluation script", code_url("src/evaluate.py"), "runs both networks on the test photos and computes every score"),
+    ("Training script", code_url("src/train.py"), "trains both networks with identical settings"),
+    ("Colab notebook", code_url("notebooks/train_colab.ipynb"), "the complete run, from data to results"),
+    ("Trained networks", code_url("models").replace("/blob/", "/tree/"), "the final weights of both networks"),
+    ("Result files", code_url("results").replace("/blob/", "/tree/"), "the raw numbers shown in the charts"),
+])
 
 # ---------------------------------------------------------------- metric definitions
 st.markdown("## How the networks are scored")
@@ -229,7 +238,7 @@ if logs:
         fig = px.line(pd.concat(rows), x="epoch", y="value", color="name", color_discrete_map=cmap,
                       labels={"epoch": "Epoch", "value": col, "name": ""})
         st.plotly_chart(style_fig(fig, 300), config=PLOT_CFG)
-        st.markdown("<p class='small-note'>The networks use different losses (see Analysis), so only curves a "
+        st.markdown("<p class='small-note'>The networks use different losses (see Models), so only curves a "
                     "network actually logs are shown for it.</p>", unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- reduced data (only if run)

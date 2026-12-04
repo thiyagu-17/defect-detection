@@ -162,7 +162,8 @@ def write_outputs(splits, class_names, out: Path):
         writer.writeheader()
         writer.writerows(rows)
 
-    data_yaml = {"path": str(yolo.resolve()), "train": "images/train", "val": "images/val",
+    # no "path" key: Ultralytics then uses the folder of this file, so the dataset works wherever it is copied
+    data_yaml = {"train": "images/train", "val": "images/val",
                  "test": "images/test", "names": {i: n for i, n in enumerate(class_names)}}
     (yolo / "data.yaml").write_text(yaml.safe_dump(data_yaml, sort_keys=False))
 

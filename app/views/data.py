@@ -2,11 +2,11 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import (FIGURES, KAGGLE_URL, PLOT_CFG, PROCESSED_DATA_URL, class_label, page_footer, page_header,
-                    read_csv, read_json, style_fig)
+from common import (FIGURES, KAGGLE_URL, PLOT_CFG, PROCESSED_DATA_URL, class_label, code_url, links_box,
+                    page_footer, page_header, read_csv, read_json, style_fig)
 
 page_header(
-    "Data & Prep",
+    "Data",
     "Where the photos come from, what they contain, and how we prepared them for training and testing.",
 )
 
@@ -25,11 +25,18 @@ We used **NEU-DET**, a public research dataset of hot-rolled steel surface defec
 defect types. Every defect is marked with a rectangle (bounding box) and a label, stored as one
 Pascal VOC XML file per photo.
 
-The raw data is available on [Kaggle]({KAGGLE_URL}).
+The photos come from a real hot-rolled steel production line and were labelled by the researchers
+cited at the bottom of this page. We chose this dataset because it is the most widely used benchmark for
+steel defect detection, it covers the six most common defect types in equal numbers, and every defect
+already has an expert-drawn box, which is exactly what a detector needs to learn from.
 """
     )
-    if PROCESSED_DATA_URL:
-        st.markdown(f"The processed version used in this project can be [downloaded here]({PROCESSED_DATA_URL}).")
+    links_box("Data and code", [
+        ("Raw data", KAGGLE_URL, "the original NEU-DET download on Kaggle"),
+        ("Cleaned data", PROCESSED_DATA_URL, "our processed photos, labels and split, ready for training"),
+        ("Cleaning code", code_url("src/prepare_data.py"), "the script that turns the raw data into the cleaned data"),
+        ("Chart code", code_url("src/eda.py"), "the script that draws the charts on this page"),
+    ])
 with c2:
     m1, m2 = st.columns(2)
     m1.metric("Photos", f"{n_img:,}", border=True)
@@ -63,6 +70,50 @@ for i, (title, body) in enumerate(steps):
     with cols[i % 2]:
         with st.container(border=True):
             st.markdown(f"**{i + 1}. {title}**  \n{body}")
+
+st.markdown("## Before and after")
+st.markdown(
+    "The two boxes below show the label of one photo (a crazing defect, `crazing_135.jpg`) as it arrives in the "
+    "raw data and after our preparation. Both describe the same two defects."
+)
+b1, b2 = st.columns(2, gap="large")
+with b1:
+    st.markdown("**Raw: Pascal VOC XML** (shortened)")
+    st.code(
+        """<annotation>
+  <filename>crazing_135.jpg</filename>
+  <size>
+    <width>200</width> <height>200</height>
+    <depth>1</depth>
+  </size>
+  <object>
+    <name>crazing</name>
+    <bndbox>
+      <xmin>13</xmin> <ymin>23</ymin>
+      <xmax>158</xmax> <ymax>106</ymax>
+    </bndbox>
+  </object>
+  <object>
+    <name>crazing</name>
+    <bndbox>
+      <xmin>50</xmin> <ymin>117</ymin>
+      <xmax>178</xmax> <ymax>191</ymax>
+    </bndbox>
+  </object>
+</annotation>""",
+        language="xml",
+    )
+    st.markdown(
+        "<p class='small-note'>One file per photo. Each defect is given by its type and the pixel positions of "
+        "its top-left and bottom-right corners.</p>", unsafe_allow_html=True)
+with b2:
+    st.markdown("**Processed: YOLO text format**")
+    st.code("0 0.427500 0.322500 0.725000 0.415000\n0 0.570000 0.770000 0.640000 0.370000", language="text")
+    st.markdown(
+        "<p class='small-note'>One line per defect: the defect type as a number (0 = crazing), then the box "
+        "centre, width and height as fractions of the photo size. Using fractions means the labels stay correct "
+        "when the networks resize the photo to 640 × 640 pixels. The photo itself is copied unchanged into "
+        "the train, validation or test folder.</p>", unsafe_allow_html=True)
 
 if report.get("images_with_multiple_classes"):
     n = report["images_with_multiple_classes"]

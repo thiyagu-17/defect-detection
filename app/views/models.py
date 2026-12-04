@@ -1,11 +1,12 @@
 import pandas as pd
 import streamlit as st
 
-from common import FAMILY_COLORS, REPO_URL, page_footer, page_header
+from common import FAMILY_COLORS, REPO_URL, code_url, links_box, page_footer, page_header
 
 page_header(
-    "Analysis",
-    "How the two neural networks work, how we trained them, and how we kept the comparison fair.",
+    "Models",
+    "Why we chose these two neural networks, how they work, how we trained them, and how we kept the "
+    "comparison fair.",
 )
 
 st.markdown("## What a detector outputs")
@@ -17,6 +18,35 @@ matches and the box overlaps the expert's box enough. Overlap is measured as *in
 (IoU): the shared area divided by the combined area of the two boxes, where 1 means a perfect match.
 """
 )
+
+st.markdown("## Why these two networks")
+st.markdown(
+    """
+Object detectors today come from two families. **Convolutional neural networks (CNNs)** have been the
+standard for about a decade: they look at an image through small filters that slide across it, which
+suits textures and edges, the very things a surface defect is made of. **Transformers** are newer. They
+compare every part of the image with every other part, and they lead many detection benchmarks on large
+datasets. Whether that advantage carries over to a small, specialised factory dataset is the question
+behind this project.
+
+We picked the best-known real-time model from each family:
+
+- **YOLOv8** is the most widely used real-time CNN detector in industry, well documented and fast enough
+  for a production line. It is the natural baseline any new method has to beat.
+- **RT-DETR** was the first transformer detector designed to run in real time, and its authors report that
+  it beats YOLO models of similar speed on the COCO benchmark. That makes it a fair challenger: it is meant
+  for the same job, not a slower research model.
+
+Both are available in the same library (Ultralytics), so we could train and evaluate them with identical
+code. That matters more than it sounds: if each network had its own training code, any difference in the
+results could come from the code rather than from the network.
+"""
+)
+links_box("Code", [
+    ("Training script", code_url("src/train.py"), "trains either network with the settings below"),
+    ("Colab notebook", code_url("notebooks/train_colab.ipynb"), "the full run on a free GPU, step by step"),
+    ("Evaluation script", code_url("src/evaluate.py"), "computes every score on the Results page"),
+])
 
 STYLE = ('rankdir=LR; bgcolor="transparent"; nodesep=0.25; '
          'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13, color="{c}", '

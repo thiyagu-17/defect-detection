@@ -1,5 +1,7 @@
 # Large / regenerable artifacts
-data/
+# raw NEU-DET is downloaded from Kaggle; the processed copy is published in the repo
+data/raw/
+*.cache
 runs/
 *.pt
 *.onnx
